@@ -1,0 +1,788 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Mini Battlegrounds - Sandbox</title>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
+        body, html { width: 100%; height: 100%; overflow: hidden; background: #111; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        #gameCanvas { display: block; width: 100vw; height: 100vh; background: #1b3d22; }
+        
+        /* UI HUD Overlay Blocks */
+        #hud { position: absolute; top: 15px; left: 15px; pointer-events: none; display: flex; flex-direction: column; gap: 8px; z-index: 10; }
+        .hud-card { background: rgba(0,0,0,0.85); border: 2px solid #ffcc00; padding: 10px 15px; border-radius: 6px; color: white; min-width: 180px; backdrop-filter: blur(4px); }
+        .bar-container { background: #333; height: 12px; border-radius: 6px; overflow: hidden; margin-top: 5px; border: 1px solid #000; }
+        #hpBar { background: #ff3b30; width: 100%; height: 100%; }
+        #shieldBar { background: #007aff; width: 0%; height: 100%; }
+        
+        #gearStatus { font-weight: bold; font-size: 13px; color: #aaa; margin-top: 4px; display: flex; gap: 10px; }
+
+        #weaponDisplay { position: absolute; bottom: 25px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,0.85); border: 2px solid #ffcc00; padding: 12px 25px; border-radius: 30px; color: #ffcc00; font-weight: bold; font-size: 18px; text-transform: uppercase; pointer-events: none; box-shadow: 0 4px 15px rgba(0,0,0,0.5); z-index: 10; }
+        
+        #matchTimer { position: absolute; top: 20px; left: 50%; transform: translateX(-50%); color: #ff3b30; font-size: 45px; font-weight: 900; pointer-events: none; text-shadow: 0 0 10px rgba(0,0,0,0.8); font-family: monospace; z-index: 10; }
+        #aliveCount { position: absolute; top: 15px; right: 15px; background: rgba(0,0,0,0.75); color: white; padding: 8px 15px; border-radius: 5px; font-weight: bold; border: 1px solid #444; pointer-events: none; z-index: 10; }
+
+        #lootPrompt { position: absolute; bottom: 90px; left: 50%; transform: translateX(-50%); background: rgba(255,255,255,0.95); color: black; padding: 8px 15px; border-radius: 4px; font-weight: bold; font-size: 14px; display: none; box-shadow: 0 4px 10px rgba(0,0,0,0.3); pointer-events: none; border-left: 5px solid #ffcc00; z-index: 10; }
+
+        /* Screen States */
+        .screen { position: absolute; top:0; left:0; width:100%; height:100%; display: flex; flex-direction: column; justify-content: center; align-items: center; background: rgba(0,0,0,0.9); color: white; z-index: 100; text-align: center; padding: 20px; }
+        .screen h1 { font-size: 42px; margin-bottom: 15px; color: #ffcc00; text-transform: uppercase; letter-spacing: 2px; text-shadow: 0 0 10px rgba(255,204,0,0.4); }
+        .screen p { font-size: 16px; margin-bottom: 25px; color: #ccc; max-width: 550px; line-height: 1.6; }
+        .btn { background: #ffcc00; color: black; border: none; padding: 14px 40px; font-size: 18px; font-weight: bold; border-radius: 5px; cursor: pointer; text-transform: uppercase; transition: transform 0.1s; box-shadow: 0 4px 12px rgba(255,204,0,0.4); pointer-events: auto; }
+        .btn:active { transform: scale(0.95); }
+        #gameOverScreen { display: none; background: rgba(30, 0, 0, 0.95); }
+        #gameOverScreen h1 { color: #ff3b30; }
+
+        /* Touch Interfaces */
+        #touchControls { position: absolute; bottom: 0; left: 0; width: 100%; height: 100%; pointer-events: none; display: none; z-index: 20; }
+        .joystick-zone { position: absolute; bottom: 30px; left: 30px; width: 140px; height: 140px; background: rgba(255,255,255,0.08); border-radius: 50%; pointer-events: auto; border: 2px solid rgba(255,255,255,0.15); }
+        .joystick-thumb { position: absolute; top: 45px; left: 45px; width: 50px; height: 50px; background: rgba(255,255,255,0.35); border-radius: 50%; pointer-events: none; }
+        .touch-btn { position: absolute; width: 75px; height: 75px; background: rgba(0,0,0,0.65); border: 2px solid rgba(255,255,255,0.3); border-radius: 50%; color: white; font-weight: bold; font-size: 13px; display: flex; justify-content: center; align-items: center; pointer-events: auto; box-shadow: 0 4px 8px rgba(0,0,0,0.4); }
+        .touch-btn:active { background: rgba(255,204,0,0.6); border-color: #ffcc00; }
+        #btnFire { bottom: 110px; right: 40px; width: 95px; height: 95px; background: rgba(235, 64, 52, 0.4); border-color: rgba(235, 64, 52, 0.7); font-size: 16px; }
+        #btnScope { bottom: 220px; right: 50px; }
+        #btnPick { bottom: 40px; right: 150px; width: 70px; height: 70px; background: rgba(76, 217, 100, 0.3); border-color: #4cd964; }
+        #btnDrop { bottom: 40px; right: 235px; width: 60px; height: 60px; background: rgba(255, 59, 48, 0.25); border-color: #ff3b30; font-size: 11px; }
+    </style>
+</head>
+<body>
+
+    <canvas id="gameCanvas"></canvas>
+
+    <div id="hud">
+        <div class="hud-card">
+            <div style="font-weight: bold; font-size: 14px; color: #ffcc00;">SURVIVOR COMS</div>
+            <div class="bar-container"><div id="shieldBar"></div></div>
+            <div class="bar-container"><div id="hpBar"></div></div>
+            <div id="gearStatus">
+                <span>HELM: <span id="lblHelmet" style="color:#fff;">None</span></span>
+                <span>VEST: <span id="lblVest" style="color:#fff;">None</span></span>
+            </div>
+        </div>
+    </div>
+
+    <div id="weaponDisplay">👊 PUNCHES</div>
+    <div id="matchTimer"></div>
+    <div id="aliveCount">ALIVE: 20</div>
+    <div id="lootPrompt">Press 'F' or Tap [PICK UP] to swap item</div>
+
+    <div id="startScreen" class="screen">
+        <h1>Country Battlegrounds</h1>
+        <p>Spawn unarmed. Break open scattered tactical Supply Loot Boxes to drop weapon systems. Dodge hazardous waters, use brush fields for full cover stealth, and eliminate all enemy presence!</p>
+        <button class="btn" id="startBtn">Enter Match</button>
+    </div>
+
+    <div id="gameOverScreen" class="screen">
+        <h1 id="gameOverTitle">Defeat</h1>
+        <p id="gameOverMsg">Neutralized in action.</p>
+        <button class="btn" id="resetBtn">Main Menu</button>
+    </div>
+
+    <div id="touchControls">
+        <div class="joystick-zone" id="vJoystick">
+            <div class="joystick-thumb" id="vThumb"></div>
+        </div>
+        <div class="touch-btn" id="btnFire">FIRE</div>
+        <div class="touch-btn" id="btnScope">SCOPE</div>
+        <div class="touch-btn" id="btnPick">PICK UP</div>
+        <div class="touch-btn" id="btnDrop">DROP</div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById("gameCanvas");
+        const ctx = canvas.getContext("2d");
+
+        const MAP_SIZE = 4000; 
+        let isMobile = false;
+
+        const WEAPONS = {
+            fists:  { name: "Punches", range: 65,  fireRate: 300,  aimSpeed: 0.16, color: "#e0a96d", isMelee: true },
+            pistol: { name: "Piston-9", range: 250, fireRate: 350,  aimSpeed: 0.15, color: "#95a5a6", isMelee: false },
+            smg:    { name: "Viper SMG", range: 220, fireRate: 90,   aimSpeed: 0.13, color: "#3abdab", isMelee: false },
+            ar:     { name: "Alpha AR",  range: 460, fireRate: 170,  aimSpeed: 0.07, color: "#d35400", isMelee: false },
+            sniper: { name: "Apex Bolt", range: 950, fireRate: 1300, aimSpeed: 0.02, color: "#9b59b6", isMelee: false },
+            lmg:    { name: "Titan LMG", range: 420, fireRate: 120,  aimSpeed: 0.04, color: "#f1c40f", isMelee: false }
+        };
+
+        let player = { x: 2000, y: 2000, r: 18, angle: 0, targetAngle: 0, speed: 4.5, hp: 100, maxHp: 100, shield: 0, maxShield: 150, helmetLevel: 0, vestLevel: 0, weapon: 'fists', lastShot: 0, punchHand: 1, punchExtension: 0 };
+        let bots = [], weaponsOnGround = [], protectiveGear = [], lootBoxes = [], bullets = [], particles = [];
+        let gameActive = false;
+        let countdownTime = 5;
+        let countdownInterval = null;
+        let blueZone = { x: MAP_SIZE/2, y: MAP_SIZE/2, radius: MAP_SIZE * 0.75, shrinkSpeed: 0.18 };
+        
+        let rivers = [], buildings = [], rocks = [], trees = [];
+        let keys = {};
+        let mouse = { x: 0, y: 0, rawX: 0, rawY: 0, isDown: false, ads: false };
+        let touchStick = { active: false, startX: 0, startY: 0, curX: 0, curY: 0, dirX: 0, dirY: 0 };
+
+        function initCanvas() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+            isMobile = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
+            document.getElementById("touchControls").style.display = isMobile ? "block" : "none";
+        }
+        window.addEventListener("resize", initCanvas);
+        initCanvas();
+
+        function generateWorld() {
+            rivers = []; buildings = []; rocks = []; trees = []; lootBoxes = [];
+            
+            for(let r=0; r<3; r++) {
+                let points = [];
+                let startX = (r === 0) ? 0 : (r === 1 ? MAP_SIZE / 2 : MAP_SIZE);
+                let startY = (r === 0) ? 0 : (r === 1 ? 0 : MAP_SIZE / 3);
+                let curX = startX, curY = startY;
+                while(curX < MAP_SIZE && curY < MAP_SIZE) {
+                    points.push({ x: curX, y: curY });
+                    curX += 160 + Math.random() * 200;
+                    curY += 110 + Math.random() * 250;
+                }
+                rivers.push({ points: points, width: 95 + Math.random() * 35 });
+            }
+
+            for(let i=0; i<25; i++) {
+                buildings.push({
+                    x: Math.random() * (MAP_SIZE - 500) + 250,
+                    y: Math.random() * (MAP_SIZE - 500) + 250,
+                    w: Math.random() * 130 + 100,
+                    h: Math.random() * 130 + 100
+                });
+            }
+
+            for(let i=0; i<120; i++) {
+                rocks.push({ x: Math.random() * MAP_SIZE, y: Math.random() * MAP_SIZE, r: Math.random() * 26 + 16 });
+            }
+
+            for(let i=0; i<180; i++) {
+                trees.push({ x: Math.random() * MAP_SIZE, y: Math.random() * MAP_SIZE, r: Math.random() * 45 + 35 });
+            }
+
+            for(let i=0; i<40; i++) {
+                lootBoxes.push({
+                    id: Math.random().toString(),
+                    x: Math.random() * (MAP_SIZE - 400) + 200,
+                    y: Math.random() * (MAP_SIZE - 400) + 200,
+                    w: 36, h: 36, hp: 60
+                });
+            }
+        }
+
+        function distributeLoot() {
+            weaponsOnGround = []; protectiveGear = [];
+            buildings.forEach(b => {
+                if(Math.random() > 0.2) {
+                    protectiveGear.push({
+                        type: Math.random() > 0.5 ? 'helmet' : 'vest',
+                        level: Math.floor(Math.random() * 3) + 1,
+                        x: b.x + b.w/2 + (Math.random() * 40 - 20),
+                        y: b.y + b.h/2 + (Math.random() * 40 - 20)
+                    });
+                }
+            });
+        }
+
+        function startGame() {
+            document.getElementById("startScreen").style.display = "none";
+            generateWorld();
+            distributeLoot();
+
+            player = {
+                x: MAP_SIZE / 2, y: MAP_SIZE / 2, r: 18, angle: 0, targetAngle: 0, speed: 4.5,
+                hp: 100, maxHp: 100, shield: 0, maxShield: 150, helmetLevel: 0, vestLevel: 0,
+                weapon: 'fists', lastShot: 0, punchHand: 1, punchExtension: 0
+            };
+
+            bots = [];
+            for(let i=0; i<19; i++) {
+                bots.push({
+                    id: i,
+                    x: Math.random() * (MAP_SIZE - 300) + 150,
+                    y: Math.random() * (MAP_SIZE - 300) + 150,
+                    r: 18, angle: Math.random() * Math.PI * 2,
+                    speed: 2.3, hp: 100, shield: Math.random() > 0.6 ? 50 : 0,
+                    weapon: 'fists', lastShot: 0, punchHand: 1, punchExtension: 0,
+                    state: 'patrol', timer: 0, targetX: 0, targetY: 0, reactionTimer: 0, hasSpottedPlayer: false
+                });
+            }
+
+            bullets = []; particles = []; keys = {};
+            blueZone.radius = MAP_SIZE * 0.75;
+            
+            countdownTime = 5;
+            document.getElementById("matchTimer").innerText = countdownTime;
+            
+            clearInterval(countdownInterval);
+            countdownInterval = setInterval(() => {
+                countdownTime--;
+                if(countdownTime <= 0) {
+                    clearInterval(countdownInterval);
+                    document.getElementById("matchTimer").innerText = "";
+                } else {
+                    document.getElementById("matchTimer").innerText = countdownTime;
+                }
+            }, 1000);
+
+            gameActive = true;
+            requestAnimationFrame(gameLoop);
+        }
+
+        function checkInsideRiver(x, y) {
+            for(let r=0; r<rivers.length; r++) {
+                let riv = rivers[r];
+                for(let p=0; p<riv.points.length; p++) {
+                    if(Math.sqrt((x - riv.points[p].x)**2 + (y - riv.points[p].y)**2) < riv.width) return true;
+                }
+            }
+            return false;
+        }
+
+        function checkInsideTree(x, y) {
+            for(let t=0; t<trees.length; t++) {
+                if(Math.sqrt((x - trees[t].x)**2 + (y - trees[t].y)**2) < trees[t].r) return true;
+            }
+            return false;
+        }
+
+        function resolveCircleCollisions(ent) {
+            if(ent.x < ent.r) ent.x = ent.r;
+            if(ent.x > MAP_SIZE - ent.r) ent.x = MAP_SIZE - ent.r;
+            if(ent.y < ent.r) ent.y = ent.r;
+            if(ent.y > MAP_SIZE - ent.r) ent.y = MAP_SIZE - ent.r;
+
+            rocks.forEach(rk => {
+                let dist = Math.sqrt((ent.x - rk.x)**2 + (ent.y - rk.y)**2);
+                if(dist < ent.r + rk.r) {
+                    let overlap = (ent.r + rk.r) - dist;
+                    ent.x += ((ent.x - rk.x) / (dist || 1)) * overlap;
+                    ent.y += ((ent.y - rk.y) / (dist || 1)) * overlap;
+                }
+            });
+
+            buildings.forEach(b => {
+                if (ent.x + ent.r > b.x && ent.x - ent.r < b.x + b.w && ent.y + ent.r > b.y && ent.y - ent.r < b.y + b.h) {
+                    let cx = Math.max(b.x, Math.min(ent.x, b.x + b.w));
+                    let cy = Math.max(b.y, Math.min(ent.y, b.y + b.h));
+                    let dist = Math.sqrt((ent.x - cx)**2 + (ent.y - cy)**2);
+                    if(dist < ent.r) {
+                        let overlap = ent.r - dist;
+                        ent.x += ((ent.x - cx) / (dist || 1)) * overlap;
+                        ent.y += ((ent.y - cy) / (dist || 1)) * overlap;
+                    }
+                }
+            });
+
+            lootBoxes.forEach(box => {
+                if (ent.x + ent.r > box.x && ent.x - ent.r < box.x + box.w && ent.y + ent.r > box.y && ent.y - ent.r < box.y + box.h) {
+                    let cx = Math.max(box.x, Math.min(ent.x, box.x + box.w));
+                    let cy = Math.max(box.y, Math.min(ent.y, box.y + box.h));
+                    let dist = Math.sqrt((ent.x - cx)**2 + (ent.y - cy)**2);
+                    if(dist < ent.r) {
+                        let overlap = ent.r - dist;
+                        ent.x += ((ent.x - cx) / (dist || 1)) * overlap;
+                        ent.y += ((ent.y - cy) / (dist || 1)) * overlap;
+                    }
+                }
+            });
+        }
+
+        function fireWeapon(ent, targetAngle) {
+            const wProfile = WEAPONS[ent.weapon];
+            let now = Date.now();
+            if(now - ent.lastShot < wProfile.fireRate) return;
+            ent.lastShot = now;
+
+            if(wProfile.isMelee) {
+                ent.punchExtension = 12;
+                ent.punchHand *= -1;
+
+                let punchX = ent.x + Math.cos(targetAngle) * 38;
+                let punchY = ent.y + Math.sin(targetAngle) * 38;
+                createImpactParticle(punchX, punchY, "#e0a96d");
+                
+                lootBoxes.forEach((box, bIdx) => {
+                    if(punchX > box.x && punchX < box.x + box.w && punchY > box.y && punchY < box.y + box.h) {
+                        box.hp -= 20;
+                        createImpactParticle(punchX, punchY, "#8a6d47");
+                        if(box.hp <= 0) {
+                            shatterCrate(box);
+                            lootBoxes.splice(bIdx, 1);
+                        }
+                    }
+                });
+
+                if(ent === player) {
+                    bots.forEach(b => {
+                        if(Math.sqrt((b.x - punchX)**2 + (b.y - punchY)**2) < b.r + 15) damageEntity(b, 25);
+                    });
+                } else {
+                    if(Math.sqrt((player.x - punchX)**2 + (player.y - punchY)**2) < player.r + 15) damageEntity(player, 15);
+                }
+            } else {
+                bullets.push({
+                    x: ent.x + Math.cos(targetAngle) * 25, y: ent.y + Math.sin(targetAngle) * 25,
+                    vx: Math.cos(targetAngle) * 15, vy: Math.sin(targetAngle) * 15,
+                    rangeRemaining: wProfile.range, firedBy: ent, color: wProfile.color
+                });
+            }
+        }
+
+        function shatterCrate(box) {
+            for(let i=0; i<15; i++) {
+                particles.push({
+                    x: box.x + box.w/2, y: box.y + box.h/2,
+                    vx: (Math.random() - 0.5) * 5, vy: (Math.random() - 0.5) * 5,
+                    alpha: 1, color: "#5c4033", life: 25
+                });
+            }
+            const tiers = ['pistol', 'smg', 'ar', 'sniper', 'lmg'];
+            weaponsOnGround.push({
+                id: Math.random().toString(),
+                type: tiers[Math.floor(Math.random() * tiers.length)],
+                x: box.x + box.w/2, y: box.y + box.h/2
+            });
+        }
+
+        function damageEntity(ent, amt) {
+            let actualDmg = amt;
+            if(ent.helmetLevel > 0) {
+                actualDmg *= ent.helmetLevel === 1 ? 0.8 : (ent.helmetLevel === 2 ? 0.6 : 0.5);
+            }
+            if(ent.shield > 0) {
+                let absorption = Math.min(ent.shield, actualDmg);
+                ent.shield -= absorption; actualDmg -= absorption;
+            }
+            ent.hp -= actualDmg;
+            if(ent.hp < 0) ent.hp = 0;
+        }
+
+        function createImpactParticle(x, y, col) {
+            for(let i=0; i<6; i++) {
+                particles.push({ x: x, y: y, vx: (Math.random() - 0.5) * 4, vy: (Math.random() - 0.5) * 4, alpha: 1, color: col, life: 15 });
+            }
+        }
+
+        function update() {
+            if(!gameActive) return;
+
+            if(countdownTime <= 0 && blueZone.radius > 150) {
+                blueZone.radius -= blueZone.shrinkSpeed;
+            }
+
+            let inWater = checkInsideRiver(player.x, player.y);
+            let currentMoveSpeed = inWater ? player.speed * 0.5 : player.speed;
+
+            if(player.punchExtension > 0) player.punchExtension -= 1;
+
+            if(countdownTime <= 0) {
+                let moveX = 0; let moveY = 0;
+                
+                if(keys['w'] || keys['W'] || keys['ArrowUp'] || keys['up']) moveY -= 1;
+                if(keys['s'] || keys['S'] || keys['ArrowDown'] || keys['down']) moveY += 1;
+                if(keys['a'] || keys['A'] || keys['ArrowLeft'] || keys['left']) moveX -= 1;
+                if(keys['d'] || keys['D'] || keys['ArrowRight'] || keys['right']) moveX += 1;
+
+                if(isMobile && touchStick.active) {
+                    moveX = touchStick.dirX; moveY = touchStick.dirY;
+                }
+
+                if(moveX !== 0 || moveY !== 0) {
+                    let len = Math.sqrt(moveX*moveX + moveY*moveY);
+                    player.x += (moveX / len) * currentMoveSpeed;
+                    player.y += (moveY / len) * currentMoveSpeed;
+                }
+                resolveCircleCollisions(player);
+
+                if(Math.sqrt((player.x - blueZone.x)**2 + (player.y - blueZone.y)**2) > blueZone.radius) {
+                    player.hp -= 0.18; if(player.hp <= 0) endGame(false);
+                }
+            }
+
+            let wp = WEAPONS[player.weapon];
+            if(!isMobile) {
+                let worldMouseX = mouse.rawX + player.x - canvas.width/2;
+                let worldMouseY = mouse.rawY + player.y - canvas.height/2;
+                player.targetAngle = Math.atan2(worldMouseY - player.y, worldMouseX - player.x);
+            }
+            let diff = player.targetAngle - player.angle;
+            while (diff < -Math.PI) diff += Math.PI * 2;
+            while (diff > Math.PI) diff -= Math.PI * 2;
+            player.angle += diff * wp.aimSpeed;
+
+            if(mouse.isDown && countdownTime <= 0) {
+                fireWeapon(player, player.angle);
+            }
+
+            let closeLoot = null;
+            weaponsOnGround.forEach(w => {
+                if(Math.sqrt((player.x - w.x)**2 + (player.y - w.y)**2) < 45) closeLoot = w;
+            });
+            
+            protectiveGear.forEach(g => {
+                if(Math.sqrt((player.x - g.x)**2 + (player.y - g.y)**2) < 45) {
+                    if(g.type === 'helmet' && g.level > player.helmetLevel) {
+                        player.helmetLevel = g.level; protectiveGear = protectiveGear.filter(x => x !== g);
+                    } else if(g.type === 'vest' && g.level > player.vestLevel) {
+                        player.vestLevel = g.level; player.shield = Math.min(player.maxShield, g.level * 50); protectiveGear = protectiveGear.filter(x => x !== g);
+                    }
+                }
+            });
+
+            document.getElementById("lootPrompt").style.display = closeLoot ? "block" : "none";
+            if(keys['f'] || keys['F']) {
+                if(closeLoot) {
+                    let current = player.weapon; player.weapon = closeLoot.type;
+                    if(current === 'fists') {
+                        weaponsOnGround = weaponsOnGround.filter(x => x.id !== closeLoot.id);
+                    } else {
+                        closeLoot.type = current; closeLoot.x = player.x; closeLoot.y = player.y;
+                    }
+                    keys['f'] = false; keys['F'] = false;
+                }
+            }
+
+            for(let i = bullets.length - 1; i >= 0; i--) {
+                let b = bullets[i]; b.x += b.vx; b.y += b.vy;
+                b.rangeRemaining -= Math.sqrt(b.vx**2 + b.vy**2);
+                let destroyed = b.rangeRemaining <= 0;
+
+                rocks.forEach(rk => { if(Math.sqrt((b.x - rk.x)**2 + (b.y - rk.y)**2) < rk.r) destroyed = true; });
+                buildings.forEach(bld => { if(b.x > bld.x && b.x < bld.x+bld.w && b.y > bld.y && b.y < bld.y+bld.h) destroyed = true; });
+                
+                lootBoxes.forEach((box, bIdx) => {
+                    if(b.x > box.x && b.x < box.x + box.w && b.y > box.y && b.y < box.y + box.h) {
+                        box.hp -= 20; destroyed = true;
+                        createImpactParticle(b.x, b.y, "#8a6d47");
+                        if(box.hp <= 0) { shatterCrate(box); lootBoxes.splice(bIdx, 1); }
+                    }
+                });
+
+                if(!destroyed) {
+                    if(b.firedBy === player) {
+                        for(let j = bots.length - 1; j >= 0; j--) {
+                            let bot = bots[j];
+                            if(Math.sqrt((b.x - bot.x)**2 + (b.y - bot.y)**2) < bot.r) {
+                                damageEntity(bot, 35); createImpactParticle(b.x, b.y, "#ff3b30"); destroyed = true; break;
+                            }
+                        }
+                    } else {
+                        if(Math.sqrt((b.x - player.x)**2 + (b.y - player.y)**2) < player.r) {
+                            damageEntity(player, 20); createImpactParticle(b.x, b.y, "#ff3b30");
+                            if(player.hp <= 0) endGame(false);
+                            destroyed = true;
+                        }
+                    }
+                }
+                if(destroyed) bullets.splice(i, 1);
+            }
+
+            for(let i = bots.length - 1; i >= 0; i--) {
+                let b = bots[i];
+                if(b.hp <= 0) {
+                    createImpactParticle(b.x, b.y, "#ffffff");
+                    if(b.weapon !== 'fists') weaponsOnGround.push({ id: Math.random().toString(), type: b.weapon, x: b.x, y: b.y });
+                    bots.splice(i, 1); continue;
+                }
+                if(b.punchExtension > 0) b.punchExtension -= 1;
+
+                if(Math.sqrt((b.x - blueZone.x)**2 + (b.y - blueZone.y)**2) > blueZone.radius) b.hp -= 0.2;
+
+                let botInWater = checkInsideRiver(b.x, b.y);
+                let botSpeed = botInWater ? b.speed * 0.5 : b.speed;
+                let distToPlayer = Math.sqrt((player.x - b.x)**2 + (player.y - b.y)**2);
+                let canSeePlayer = false;
+
+                if(distToPlayer < 500 && countdownTime <= 0) {
+                    let playerHidden = checkInsideTree(player.x, player.y);
+                    let botHidden = checkInsideTree(b.x, b.y);
+                    if(!playerHidden || botHidden || distToPlayer < 85) {
+                        canSeePlayer = true;
+                        rocks.forEach(rk => { if(Math.sqrt((rk.x - b.x)**2 + (rk.y - b.y)**2) < rk.r) canSeePlayer = false; });
+                    }
+                }
+
+                if(!canSeePlayer && b.weapon === 'fists' && lootBoxes.length > 0) {
+                    let nearestBox = lootBoxes[0];
+                    let minD = Math.sqrt((b.x - nearestBox.x)**2 + (b.y - nearestBox.y)**2);
+                    lootBoxes.forEach(box => {
+                        let d = Math.sqrt((b.x - box.x)**2 + (b.y - box.y)**2);
+                        if(d < minD) { minD = d; nearestBox = box; }
+                    });
+                    if(minD < 300) {
+                        let bAngle = Math.atan2(nearestBox.y + 18 - b.y, nearestBox.x + 18 - b.x);
+                        b.angle += (bAngle - b.angle) * 0.1;
+                        b.x += Math.cos(b.angle) * botSpeed; b.y += Math.sin(b.angle) * botSpeed;
+                        if(minD < 55) fireWeapon(b, b.angle);
+                    }
+                }
+
+                if(canSeePlayer) {
+                    if(!b.hasSpottedPlayer) { b.hasSpottedPlayer = true; b.reactionTimer = Date.now() + 600; }
+                    b.state = 'combat';
+                    let targetAngle = Math.atan2(player.y - b.y, player.x - b.x);
+                    let bWp = WEAPONS[b.weapon];
+                    let aDiff = targetAngle - b.angle;
+                    while (aDiff < -Math.PI) aDiff += Math.PI * 2;
+                    while (aDiff > Math.PI) aDiff -= Math.PI * 2;
+                    b.angle += aDiff * bWp.aimSpeed;
+
+                    if(Date.now() > b.reactionTimer) {
+                        b.x += Math.cos(b.angle) * botSpeed * (bWp.isMelee ? 1 : 0.6);
+                        b.y += Math.sin(b.angle) * botSpeed * (bWp.isMelee ? 1 : 0.6);
+                        fireWeapon(b, b.angle);
+                    }
+                } else if(b.state === 'patrol' || b.timer <= 0) {
+                    b.state = 'patrol'; b.timer = Math.random() * 3000 + 2000;
+                    b.targetX = b.x + (Math.random() - 0.5) * 400; b.targetY = b.y + (Math.random() - 0.5) * 400;
+                } else {
+                    b.timer -= 16;
+                    let tAngle = Math.atan2(b.targetY - b.y, b.targetX - b.x);
+                    b.angle += (tAngle - b.angle) * 0.05;
+                    b.x += Math.cos(b.angle) * botSpeed * 0.7; b.y += Math.sin(b.angle) * botSpeed * 0.7;
+                }
+                resolveCircleCollisions(b);
+            }
+
+            for(let i=particles.length-1; i>=0; i--) {
+                let p = particles[i]; p.x += p.vx; p.y += p.vy; p.life--;
+                if(p.life <= 0) particles.splice(i, 1);
+            }
+
+            if(bots.length === 0 && gameActive) endGame(true);
+
+            document.getElementById("hpBar").style.width = `${Math.max(0, player.hp)}%`;
+            document.getElementById("shieldBar").style.width = `${Math.min(100, (player.shield / player.maxShield) * 100)}%`;
+            document.getElementById("aliveCount").innerText = `ALIVE: ${bots.length + 1}`;
+            document.getElementById("weaponDisplay").innerText = `${player.weapon === 'fists' ? '👊' : '🔫'} ${WEAPONS[player.weapon].name}`;
+            document.getElementById("lblHelmet").innerText = player.helmetLevel > 0 ? `LVL ${player.helmetLevel}` : "NONE";
+            document.getElementById("lblVest").innerText = player.vestLevel > 0 ? `LVL ${player.vestLevel}` : "NONE";
+        }
+
+        function draw() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            let camX = canvas.width / 2 - player.x;
+            let camY = canvas.height / 2 - player.y;
+            ctx.save(); ctx.translate(camX, camY);
+
+            ctx.fillStyle = "#1e3d23"; ctx.fillRect(0, 0, MAP_SIZE, MAP_SIZE);
+            ctx.strokeStyle = "#162e1a"; ctx.lineWidth = 4;
+            for(let i=0; i<MAP_SIZE; i+=200) {
+                ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, MAP_SIZE); ctx.stroke();
+                ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(MAP_SIZE, i); ctx.stroke();
+            }
+
+            rivers.forEach(riv => {
+                ctx.beginPath(); ctx.strokeStyle = "#1d5573"; ctx.lineWidth = riv.width;
+                ctx.lineCap = "round"; ctx.lineJoin = "round";
+                riv.points.forEach((p, idx) => { if(idx === 0) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y); });
+                ctx.stroke();
+            });
+
+            weaponsOnGround.forEach(w => {
+                ctx.beginPath(); ctx.fillStyle = WEAPONS[w.type].color; ctx.arc(w.x, w.y, 8, 0, Math.PI*2); ctx.fill();
+                ctx.strokeStyle = "white"; ctx.lineWidth = 1.5; ctx.stroke();
+                ctx.fillStyle = "white"; ctx.font = "bold 10px Arial"; ctx.fillText(WEAPONS[w.type].name, w.x - 22, w.y - 14);
+            });
+
+            protectiveGear.forEach(g => {
+                ctx.beginPath(); ctx.fillStyle = "#007aff"; ctx.rect(g.x-6, g.y-6, 12, 12); ctx.fill();
+                ctx.strokeStyle = "white"; ctx.lineWidth = 1.5; ctx.stroke();
+            });
+
+            lootBoxes.forEach(box => {
+                ctx.fillStyle = "#5c4033"; ctx.fillRect(box.x, box.y, box.w, box.h);
+                ctx.strokeStyle = "#3a251c"; ctx.lineWidth = 3; ctx.strokeRect(box.x, box.y, box.w, box.h);
+                ctx.beginPath(); ctx.moveTo(box.x, box.y); ctx.lineTo(box.x+box.w, box.y+box.h); ctx.stroke();
+                ctx.beginPath(); ctx.moveTo(box.x+box.w, box.y); ctx.lineTo(box.x, box.y+box.h); ctx.stroke();
+            });
+
+            buildings.forEach(b => {
+                ctx.fillStyle = "#4a3525"; ctx.fillRect(b.x, b.y, b.w, b.h);
+                ctx.strokeStyle = "#2d1f15"; ctx.lineWidth = 6; ctx.strokeRect(b.x, b.y, b.w, b.h);
+            });
+
+            rocks.forEach(rk => {
+                ctx.beginPath(); ctx.fillStyle = "#7f8c8d"; ctx.arc(rk.x, rk.y, rk.r, 0, Math.PI*2); ctx.fill();
+                ctx.beginPath(); ctx.fillStyle = "#95a5a6"; ctx.arc(rk.x - rk.r*0.2, rk.y - rk.r*0.2, rk.r*0.5, 0, Math.PI*2); ctx.fill();
+            });
+
+            const renderAgent = (agent, color) => {
+                let insideBrush = checkInsideTree(agent.x, agent.y);
+                let insidePlayerBrush = checkInsideTree(player.x, player.y);
+                if(insideBrush && agent !== player && !insidePlayerBrush) {
+                    if(Math.sqrt((player.x - agent.x)**2 + (player.y - agent.y)**2) > 85) return; 
+                }
+
+                ctx.save(); ctx.translate(agent.x, agent.y); ctx.rotate(agent.angle);
+                if(insideBrush) ctx.globalAlpha = 0.45;
+
+                if(agent.weapon !== 'fists') {
+                    ctx.fillStyle = WEAPONS[agent.weapon].color;
+                    ctx.strokeStyle = "#111"; ctx.lineWidth = 1.5;
+                    
+                    if(agent.weapon === 'pistol') {
+                        ctx.fillRect(0, -3, 22, 6); ctx.strokeRect(0, -3, 22, 6);
+                    } else if(agent.weapon === 'smg') {
+                        ctx.fillRect(0, -4, 25, 8); ctx.strokeRect(0, -4, 25, 8);
+                        ctx.fillStyle = "#555"; ctx.fillRect(12, 4, 4, 6); 
+                    } else if(agent.weapon === 'ar') {
+                        ctx.fillStyle = "#8b5a2b"; ctx.fillRect(-12, -4, 14, 8); 
+                        ctx.fillStyle = WEAPONS.ar.color; ctx.fillRect(2, -4, 28, 8); ctx.strokeRect(2, -4, 28, 8);
+                    } else if(agent.weapon === 'sniper') {
+                        ctx.fillRect(0, -3, 38, 6); ctx.strokeRect(0, -3, 38, 6);
+                        ctx.fillStyle = "#222"; ctx.fillRect(8, -6, 10, 3); 
+                    } else if(agent.weapon === 'lmg') {
+                        ctx.fillRect(-2, -6, 32, 12); ctx.strokeRect(-2, -6, 32, 12);
+                        ctx.fillStyle = "#222"; ctx.fillRect(30, -2, 4, 4); 
+                    }
+                } else {
+                    ctx.fillStyle = "#e0a96d"; ctx.strokeStyle = "#111"; ctx.lineWidth = 1.5;
+                    let leftExt = (agent.punchHand === -1) ? agent.punchExtension : 0;
+                    let rightExt = (agent.punchHand === 1) ? agent.punchExtension : 0;
+                    ctx.beginPath(); ctx.arc(10 + leftExt, -12, 5, 0, Math.PI*2); ctx.fill(); ctx.stroke();
+                    ctx.beginPath(); ctx.arc(10 + rightExt, 12, 5, 0, Math.PI*2); ctx.fill(); ctx.stroke();
+                }
+
+                if(agent.shield > 0) {
+                    ctx.beginPath(); ctx.arc(0, 0, agent.r + 4, 0, Math.PI*2); ctx.strokeStyle = "#007aff"; ctx.lineWidth = 2; ctx.stroke();
+                }
+
+                ctx.beginPath(); ctx.arc(0, 0, agent.r, 0, Math.PI*2); ctx.fillStyle = color; ctx.fill();
+                ctx.lineWidth = 3; ctx.strokeStyle = "#111"; ctx.stroke();
+                
+                ctx.beginPath(); ctx.fillStyle = "#111"; ctx.arc(10, -5, 3.5, 0, Math.PI*2); ctx.arc(10, 10, 3.5, 0, Math.PI*2); ctx.fill();
+                ctx.restore();
+            };
+
+            bots.forEach(b => renderAgent(b, "#e74c3c"));
+            renderAgent(player, "#2ecc71");
+
+            bullets.forEach(b => {
+                ctx.beginPath(); ctx.fillStyle = b.color; ctx.arc(b.x, b.y, 4, 0, Math.PI*2); ctx.fill();
+            });
+
+            particles.forEach(p => {
+                ctx.fillStyle = p.color; ctx.globalAlpha = p.life / 25; ctx.fillRect(p.x, p.y, 4, 4);
+            });
+            ctx.globalAlpha = 1.0;
+
+            trees.forEach(t => {
+                ctx.beginPath(); ctx.fillStyle = "#1b4d22"; ctx.arc(t.x, t.y, t.r, 0, Math.PI*2); ctx.fill();
+                ctx.beginPath(); ctx.fillStyle = "#225c2b"; ctx.arc(t.x - t.r*0.1, t.y - t.r*0.1, t.r*0.85, 0, Math.PI*2); ctx.fill();
+            });
+
+            ctx.beginPath(); ctx.arc(blueZone.x, blueZone.y, blueZone.radius, 0, Math.PI*2);
+            ctx.strokeStyle = "rgba(0, 122, 255, 0.35)"; ctx.lineWidth = 14; ctx.stroke();
+
+            ctx.restore(); 
+            drawMiniMap();
+        }
+
+        function drawMiniMap() {
+            let mRadius = 75; let mPadding = 20;
+            let mX = canvas.width - mRadius - mPadding; let mY = canvas.height - mRadius - mPadding;
+
+            ctx.save();
+            ctx.beginPath(); ctx.arc(mX, mY, mRadius, 0, Math.PI*2); ctx.clip();
+            ctx.fillStyle = "rgba(20, 42, 24, 0.9)"; ctx.fillRect(mX - mRadius, mY - mRadius, mRadius*2, mRadius*2);
+
+            let scale = mRadius / (MAP_SIZE / 2);
+            let radarZoneX = mX + (blueZone.x - MAP_SIZE/2) * scale;
+            let radarZoneY = mY + (blueZone.y - MAP_SIZE/2) * scale;
+            let radarZoneR = blueZone.radius * scale;
+            ctx.beginPath(); ctx.arc(radarZoneX, radarZoneY, radarZoneR, 0, Math.PI*2);
+            ctx.strokeStyle = "#007aff"; ctx.lineWidth = 1.5; ctx.stroke();
+
+            let rPlayerX = mX + (player.x - MAP_SIZE/2) * scale;
+            let rPlayerY = mY + (player.y - MAP_SIZE/2) * scale;
+            ctx.beginPath(); ctx.arc(rPlayerX, rPlayerY, 4, 0, Math.PI*2); ctx.fillStyle = "#2ecc71"; ctx.fill();
+
+            ctx.restore();
+            ctx.beginPath(); ctx.arc(mX, mY, mRadius, 0, Math.PI*2); ctx.strokeStyle = "rgba(255,255,255,0.4)"; ctx.lineWidth = 3; ctx.stroke();
+        }
+
+        function gameLoop() {
+            update(); draw();
+            if(gameActive) requestAnimationFrame(gameLoop);
+        }
+
+        function endGame(victory) {
+            gameActive = false;
+            document.getElementById("gameOverScreen").style.display = "flex";
+            document.getElementById("gameOverTitle").innerText = victory ? "Victory Royale" : "Eliminated";
+            document.getElementById("gameOverTitle").style.color = victory ? "#4cd964" : "#ff3b30";
+            document.getElementById("gameOverMsg").innerText = victory ? "You survived the massive country sandbox!" : "You were neutralized by surviving bot elements.";
+        }
+
+        function resetGame() {
+            document.getElementById("gameOverScreen").style.display = "none";
+            document.getElementById("startScreen").style.display = "flex";
+        }
+
+        window.addEventListener("keydown", e => { 
+            keys[e.key] = true; 
+            keys[e.key.toLowerCase()] = true; 
+            if (["arrowup", "arrowdown", "arrowleft", "arrowright", " "].includes(e.key.toLowerCase())) {
+                e.preventDefault();
+            }
+        });
+        window.addEventListener("keyup", e => { keys[e.key] = false; keys[e.key.toLowerCase()] = false; });
+        
+        window.addEventListener("mousemove", e => { mouse.rawX = e.clientX; mouse.rawY = e.clientY; });
+        window.addEventListener("mousedown", e => {
+            if(e.button === 0) mouse.isDown = true;
+            if(e.button === 2) { mouse.ads = true; player.speed = 2.2; } 
+        });
+        window.addEventListener("mouseup", e => {
+            if(e.button === 0) mouse.isDown = false;
+            if(e.button === 2) { mouse.ads = false; player.speed = 4.5; }
+        });
+        window.addEventListener("contextmenu", e => e.preventDefault());
+
+        document.getElementById("startBtn").addEventListener("click", startGame);
+        document.getElementById("resetBtn").addEventListener("click", resetGame);
+
+        if(isMobile) {
+            const vJoystick = document.getElementById("vJoystick");
+            const vThumb = document.getElementById("vThumb");
+
+            vJoystick.addEventListener("touchstart", e => {
+                touchStick.active = true;
+                let b = vJoystick.getBoundingClientRect();
+                touchStick.startX = b.left + b.width/2; touchStick.startY = b.top + b.height/2;
+            });
+
+            vJoystick.addEventListener("touchmove", e => {
+                if(!touchStick.active) return;
+                let t = e.touches[0];
+                let dx = t.clientX - touchStick.startX; let dy = t.clientY - touchStick.startY;
+                let d = Math.sqrt(dx*dx + dy*dy); let maxDist = 45;
+                if(d > maxDist) { dx = (dx/d)*maxDist; dy = (dy/d)*maxDist; }
+                
+                vThumb.style.transform = `translate(${dx}px, ${dy}px)`;
+                touchStick.dirX = dx / maxDist; touchStick.dirY = dy / maxDist;
+            });
+
+            const stopJoystick = () => { touchStick.active = false; touchStick.dirX = 0; touchStick.dirY = 0; vThumb.style.transform = "translate(0px, 0px)"; };
+            vJoystick.addEventListener("touchend", stopJoystick);
+
+            document.getElementById("btnFire").addEventListener("touchstart", () => mouse.isDown = true);
+            document.getElementById("btnFire").addEventListener("touchend", () => mouse.isDown = false);
+            document.getElementById("btnScope").addEventListener("touchstart", () => { mouse.ads = !mouse.ads; player.speed = mouse.ads ? 2.2 : 4.5; });
+            document.getElementById("btnPick").addEventListener("touchstart", () => { keys['f'] = true; });
+            document.getElementById("btnPick").addEventListener("touchend", () => { keys['f'] = false; });
+            document.getElementById("btnDrop").addEventListener("touchstart", () => { player.weapon = 'fists'; });
+
+            window.addEventListener("touchmove", e => {
+                for(let i=0; i<e.touches.length; i++) {
+                    let t = e.touches[i];
+                    if(t.clientX > window.innerWidth / 2) {
+                        player.targetAngle = Math.atan2(t.clientY - window.innerHeight/2, t.clientX - window.innerWidth/1.5);
+                    }
+                }
+            });
+        }
+    </script>
+</body>
+</html>
